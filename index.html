@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>골조 골격도 시험판</title>
+<link rel="stylesheet" href="style-vars.css">
+<link rel="stylesheet" href="design-standard.css">
+<style>
+  header { background: var(--card-bg); box-shadow: var(--shadow-sm); padding: 12px 16px; }
+  header h1 { color: var(--primary); }
+  nav { display: flex; background: var(--card-bg); border-bottom: 1px solid var(--border-soft); }
+  nav button { flex: 1; min-height: 44px; background: none; border: 0; border-bottom: 3px solid transparent; font-size: var(--fs-body); color: var(--text); cursor: pointer; margin: 0; }
+  nav button[aria-selected="true"] { border-bottom-color: var(--primary); color: var(--primary); font-weight: 700; }
+  main { max-width: 1400px; margin: 0 auto; padding: 12px 12px 96px; }
+  .card { background: var(--card-bg); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: center; }
+  .bar button + button { margin-left: 0; }
+  select, input[type="date"], input[type="email"], input[type="password"] { min-height: 44px; border: 1px solid var(--input-border); border-radius: var(--radius); padding: 0 10px; background: var(--card-bg); color: var(--text); }
+  .overdue-text { color: var(--danger-text); font-weight: 700; }
+  #dongs { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 360px)); justify-content: center; gap: 8px; }
+  #dongs .card { padding: 8px; margin: 0; }
+  #dongs.nodays { grid-template-columns: repeat(auto-fill, minmax(140px, 158px)); }
+  .nodays th:first-child { width: 28%; }
+  #summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+  .fold { display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 44px; background: none; border: 0; color: var(--text); font-size: var(--fs-h2); cursor: pointer; text-align: left; }
+  #dongs { align-items: start; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); text-align: center; }
+  th, td { border: 1px solid var(--border-soft); height: 44px; }
+  th { background: var(--primary-soft); }
+  .even th { background: color-mix(in srgb, var(--primary) 24%, var(--card-bg)); } /* 짝수 동 구분 */
+  td.cell { cursor: pointer; width: 28%; }
+  td.days { width: 14%; }
+  .nodays .days { display: none; }
+  td.cell span { display: block; font-size: var(--fs-xs); }
+  td.done { background: var(--primary-soft); color: var(--success-text); font-weight: 700; }
+  td.late { background: var(--primary-soft); color: var(--warning-text); font-weight: 700; }
+  td.overdue { border: 2px solid var(--danger); color: var(--danger-text); font-weight: 700; }
+  td.est { color: var(--text-muted); font-style: italic; }
+  td.overdue.est { color: var(--danger-text); }
+  td.pending { outline: 3px dashed var(--primary); outline-offset: -4px; }
+  #saveBar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card-bg); box-shadow: var(--shadow-up); padding: 12px; justify-content: center; }
+  [hidden] { display: none !important; }
+  li { margin-left: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>골조 골격도 시험판</h1>
+  <p class="small">가상 현장(301~307동) · 날짜는 가상 · <span id="saveWhere">이 기기에만 저장</span></p>
+  <p class="small" id="timing"></p>
+  <button type="button" class="btn-secondary btn-sm" id="logoutBtn" hidden>로그아웃</button>
+</header>
+<nav role="tablist">
+  <button role="tab" id="tabMain" aria-selected="true">골조 골격도</button>
+  <button role="tab" id="tabHelp" aria-selected="false">❓ 사용방법</button>
+</nav>
+<main>
+  <p class="card overdue-text" id="message" role="alert" hidden></p>
+  <form class="card bar" id="login" hidden>
+    <label>이메일 <input type="email" id="email" required autocomplete="username"></label>
+    <label>비밀번호 <input type="password" id="password" required autocomplete="current-password"></label>
+    <button class="btn-primary" id="loginBtn">로그인</button>
+  </form>
+  <section id="main">
+    <div class="card" id="summary"></div>
+    <div class="card bar">
+      <label>동 <select id="dongSel"></select></label>
+      <label>입력일 <input type="date" id="dateInput"></label>
+      <button class="btn-secondary" id="checkBtn" aria-pressed="false">✏️ 체크</button>
+      <button class="btn-secondary" id="foldAllBtn">▼ 모두 접기</button>
+      <button class="btn-secondary" id="daysBtn" aria-expanded="true">▼ 일수 접기</button>
+    </div>
+    <div id="dongs"></div>
+  </section>
+  <section id="help" class="card" hidden>
+    <h2>사용방법</h2>
+    <ul>
+      <li>동을 고르면 그 동의 층별 계획과 실적이 보입니다.</li>
+      <li>[체크]를 켜고 입력일을 고른 뒤 칸을 누릅니다. 같은 날짜 칸을 다시 누르면 지워집니다.</li>
+      <li>아래 [저장]을 눌러야 반영됩니다.</li>
+      <li>"일수"는 이 층 날짜에서 바로 아래층 날짜를 뺀 일수입니다(휴일 포함 달력 일수).</li>
+      <li>동 이름 줄을 누르면 접거나 펼칩니다. [모두 접기/펼치기]는 화면에 보이는 동 전체에 적용됩니다.</li>
+      <li>"평균"은 계획과 실적 일수가 모두 있는 층만 비교한 값입니다.</li>
+      <li>[일수 접기]를 누르면 일수 열을 숨기고, 다시 누르면 보입니다.</li>
+      <li>실적 칸의 회색 기울임 날짜는 예상일입니다. 마지막 실적에 계획의 층 일수를 더해 올라가며, 이미 지났으면 오늘부터 셉니다. 휴일·날씨는 반영하지 않습니다.</li>
+      <li>빨간 테두리 "D+7"은 계획일이 7일 지났는데 실적이 없는 칸입니다.</li>
+    </ul>
+  </section>
+  <div class="bar" id="saveBar" hidden>
+    <button class="btn-secondary" id="cancelBtn">취소</button>
+    <button class="btn-primary" id="saveBtn">💾 저장</button>
+  </div>
+</main>
+<script src="config.js"></script>
+<script src="remote.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
