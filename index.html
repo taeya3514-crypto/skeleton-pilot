@@ -29,6 +29,9 @@
   th, td { border: 1px solid var(--border-soft); height: 44px; }
   th { background: var(--primary-soft); }
   .even th { background: color-mix(in srgb, var(--primary) 24%, var(--card-bg)); } /* 짝수 동 구분 */
+  /* 스크롤해도 동 이름과 열 제목을 위에 고정. --fh는 동 이름 줄 높이(app.js가 잰다) */
+  .fold { position: sticky; top: 0; z-index: 3; background: var(--card-bg); margin: 0; }
+  tr:first-child th { position: sticky; top: var(--fh, 44px); z-index: 2; }
   td.cell { cursor: pointer; width: 28%; }
   td.days { width: 14%; }
   .nodays .days { display: none; }

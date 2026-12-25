@@ -173,9 +173,20 @@ if (typeof document !== 'undefined') (function () {
 
     $('foldAllBtn').textContent = visible().some(function (d) { return !folded[d.dong]; }) ? '▼ 모두 접기' : '▶ 모두 펼치기';
 
+    syncHeads();
+
     var n = Object.keys(pending).length;
     $('saveBar').hidden = n === 0;
     $('saveBtn').textContent = '💾 저장 (' + n + '건)';
+  }
+
+  // 동 이름 줄 높이가 바뀔 때마다(글꼴 로딩, 폭 변경) 열 제목의 고정 위치를 맞춘다
+  var headWatch = new ResizeObserver(function (entries) {
+    entries.forEach(function (e) { e.target.parentNode.style.setProperty('--fh', e.target.offsetHeight + 'px'); });
+  });
+  function syncHeads() {
+    headWatch.disconnect();
+    $('dongs').querySelectorAll('.fold').forEach(function (b) { headWatch.observe(b, { box: 'border-box' }); });
   }
 
   function find(key) {
