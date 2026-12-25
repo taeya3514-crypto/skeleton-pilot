@@ -59,6 +59,18 @@ function forecast(rows, today) {
   return out;
 }
 
+// 이상해 보이는 날짜를 알려 준다. 현장 예외가 있을 수 있어 막지는 않는다.
+// values: 위→아래 순서의 그 종류(계획 또는 실적) 날짜, i: 고치는 층
+function dateWarnings(values, i, value, kind, today) {
+  var out = [];
+  var below = values.slice(i + 1).find(Boolean), above = values.slice(0, i).reverse().find(Boolean);
+  if (kind === 'actual' && value > today) out.push('실적이 오늘보다 뒤 날짜입니다.');
+  if (below && value < below) out.push('아래층(' + md(below) + ')보다 앞선 날짜입니다.');
+  if (above && value > above) out.push('위층(' + md(above) + ')보다 늦은 날짜입니다.');
+  if (kind === 'actual' && i < values.length - 1 && !values[i + 1]) out.push('바로 아래층 실적이 비어 있습니다.');
+  return out;
+}
+
 function fakeData(today) {
   return [['301', 25, 14], ['302', 25, 13], ['303', 25, 12], ['304', 25, 9], ['305', 25, 8], ['306', 25, 6], ['307', 25, 5]].map(function (cfg) {
     var rows = levels(cfg[1], 2).map(function (l) { return { floor: l, plan: '', actual: '' }; });
@@ -89,17 +101,32 @@ if (typeof document !== 'undefined') (function () {
   var store = localStore;
   var data = [];
   var pending = {}; // "동|층|kind" -> 날짜('' = 지움)
-  var checking = false;
+  var editing = ''; // 달력 창이 열린 칸
+  var lastDate = today; // 빈 칸을 열면 마지막에 고른 날짜를 먼저 보여 준다
   var saving = false;
   var folded = {}; // 동 -> 접힘 여부
+  var hideDays = false;
   var times = {};
-  $('dateInput').value = today;
 
   function showTimes() {
     $('timing').textContent = [times.load ? '열기 ' + times.load + '초' : '', times.save ? '저장 ' + times.save + '초' : ''].filter(Boolean).join(' · ');
   }
   function seconds(from) { return ((performance.now() - from) / 1000).toFixed(2); }
-  function message(text) { $('message').textContent = text; $('message').hidden = !text; }
+  var messageTimer;
+  // 화면 아래 알림. 성공은 잠시 뒤 사라지고, 오류는 누를 때까지 남는다
+  function message(text, ok) {
+    clearTimeout(messageTimer);
+    $('message').textContent = text;
+    $('message').className = ok ? 'toast ok' : 'toast';
+    $('message').hidden = !text;
+    if (ok) messageTimer = setTimeout(function () { $('message').hidden = true; }, 3000);
+  }
+  $('message').onclick = function () { message(''); };
+  window.addEventListener('beforeunload', function (e) {
+    if (!Object.keys(pending).length) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
 
   function reload() {
     var t = performance.now();
@@ -163,30 +190,21 @@ if (typeof document !== 'undefined') (function () {
         endText = '예상 ' + md(est[0]) + (gap === null ? '' : gap > 0 ? ' (+' + gap + '일)' : gap < 0 ? ' (' + gap + '일)' : ' (계획대로)');
       }
       var avgText = avg ? '평균 계획 ' + avg.plan + ' · 실적 ' + avg.actual + '일' : '평균: 실적 없음';
-      return '<div class="card' + (Number(d.dong) % 2 ? '' : ' even') + '"><button type="button" class="fold" data-fold="' + d.dong + '" aria-expanded="' + open + '">' +
-        '<strong>' + (open ? '▼ ' : '▶ ') + d.dong + '동</strong><span class="small">' + avgText + '</span>' + (endText ? '<span class="small">' + endText + '</span>' : '') + '</button><table' + (open ? '' : ' hidden') + '><tr><th>층</th><th>계획</th><th class="days">일수</th><th>실적</th><th class="days">일수</th></tr>' +
+      return '<div class="card' + (Number(d.dong) % 2 ? '' : ' even') + '"><table><thead><tr><th class="dong" colspan="' + (hideDays ? 3 : 5) + '">' +
+        '<button type="button" class="fold" data-fold="' + d.dong + '" aria-expanded="' + open + '">' +
+        '<strong>' + (open ? '▼ ' : '▶ ') + d.dong + '동</strong><span class="small">' + avgText + '</span>' + (endText ? '<span class="small">' + endText + '</span>' : '') + '</button></th></tr>' +
+        '<tr' + (open ? '' : ' hidden') + '><th>층</th><th>계획</th><th class="days">일수</th><th>실적</th><th class="days">일수</th></tr></thead><tbody' + (open ? '' : ' hidden') + '>' +
         d.rows.map(function (r, i) {
           var ev = evalStep(r.plan, r.actual, today);
           return '<tr><th>' + r.floor + '</th>' + cell(d, r, 'plan', ev, i) + cell(d, r, 'actual', ev, i, est[i]) + '</tr>';
-        }).join('') + '</table></div>';
+        }).join('') + '</tbody></table></div>';
     }).join('');
 
     $('foldAllBtn').textContent = visible().some(function (d) { return !folded[d.dong]; }) ? '▼ 모두 접기' : '▶ 모두 펼치기';
 
-    syncHeads();
-
     var n = Object.keys(pending).length;
     $('saveBar').hidden = n === 0;
     $('saveBtn').textContent = '💾 저장 (' + n + '건)';
-  }
-
-  // 동 이름 줄 높이가 바뀔 때마다(글꼴 로딩, 폭 변경) 열 제목의 고정 위치를 맞춘다
-  var headWatch = new ResizeObserver(function (entries) {
-    entries.forEach(function (e) { e.target.parentNode.style.setProperty('--fh', e.target.offsetHeight + 'px'); });
-  });
-  function syncHeads() {
-    headWatch.disconnect();
-    $('dongs').querySelectorAll('.fold').forEach(function (b) { headWatch.observe(b, { box: 'border-box' }); });
   }
 
   function find(key) {
@@ -200,23 +218,51 @@ if (typeof document !== 'undefined') (function () {
     if (head) { folded[head.dataset.fold] = !folded[head.dataset.fold]; render(); return; }
     var td = e.target.closest('td[data-key]');
     if (!td || saving) return;
-    if (!checking) { alert('먼저 [체크] 버튼을 켜세요.'); return; }
-    var key = td.dataset.key;
-    if (key in pending) delete pending[key];
-    else {
-      var f = find(key), v = $('dateInput').value;
-      if (!v) return;
-      pending[key] = f.row[f.kind] === v ? '' : v;
-    }
-    render();
+    var f = find(td.dataset.key), p = td.dataset.key.split('|');
+    editing = td.dataset.key;
+    var current = editing in pending ? pending[editing] : f.row[f.kind];
+    $('editTitle').textContent = p[0] + '동 ' + p[1] + ' ' + (p[2] === 'plan' ? '계획' : '실적');
+    $('editDate').value = current || lastDate;
+    resetWarning();
+    $('editDialog').showModal();
   });
-  $('checkBtn').onclick = function () {
-    checking = !checking;
-    if (!checking) pending = {};
-    this.textContent = checking ? '✓ 체크중' : '✏️ 체크';
-    this.setAttribute('aria-pressed', checking);
+
+  // 고른 값이 저장된 값과 같으면 대기 목록에서 뺀다
+  function setPending(value) {
+    var f = find(editing);
+    if (f.row[f.kind] === value) delete pending[editing];
+    else pending[editing] = value;
+    $('editDialog').close();
     render();
+  }
+  function resetWarning() {
+    $('editWarn').hidden = true;
+    $('editApply').textContent = '적용';
+  }
+  $('editDate').oninput = resetWarning;
+  $('editApply').onclick = function () {
+    var v = $('editDate').value;
+    if (!v) return;
+    var p = editing.split('|'), kind = p[2];
+    var rows = data.find(function (d) { return d.dong === p[0]; }).rows;
+    var values = rows.map(function (r) {
+      var key = p[0] + '|' + r.floor + '|' + kind;
+      return key in pending ? pending[key] : r[kind];
+    });
+    var i = rows.findIndex(function (r) { return r.floor === p[1]; });
+    var warns = dateWarnings(values, i, v, kind, today);
+    // 처음 누르면 경고만 보여 주고, 한 번 더 누르면 적용한다
+    if (warns.length && $('editWarn').hidden) {
+      $('editWarn').textContent = '⚠️ ' + warns.join(' ');
+      $('editWarn').hidden = false;
+      $('editApply').textContent = '그래도 적용';
+      return;
+    }
+    lastDate = v;
+    setPending(v);
   };
+  $('editClear').onclick = function () { setPending(''); };
+  $('editCancel').onclick = function () { $('editDialog').close(); };
   $('saveBtn').onclick = function () {
     var byRow = {};
     Object.keys(pending).forEach(function (k) {
@@ -233,9 +279,11 @@ if (typeof document !== 'undefined') (function () {
     store.save(changes).then(function () {
       changes.forEach(function (c) { Object.assign(c.row, c.set); });
       if (store.persist) store.persist(data);
+      var count = Object.keys(pending).length;
       pending = {};
       times.save = seconds(t);
       showTimes();
+      message('✓ ' + count + '건 저장했습니다 (' + times.save + '초)', true);
     }).catch(function (err) {
       message('저장 실패: ' + err.message + ' (일부만 저장됐을 수 있어 다시 불러옵니다)');
       return reload();
@@ -250,9 +298,10 @@ if (typeof document !== 'undefined') (function () {
   $('cancelBtn').onclick = function () { pending = {}; render(); };
   $('dongSel').onchange = render;
   $('daysBtn').onclick = function () {
-    var hide = $('dongs').classList.toggle('nodays');
+    var hide = hideDays = $('dongs').classList.toggle('nodays');
     this.textContent = hide ? '▶ 일수 펼치기' : '▼ 일수 접기';
     this.setAttribute('aria-expanded', !hide);
+    render(); // 동 이름 칸의 colspan을 맞춘다
   };
   $('foldAllBtn').onclick = function () {
     var fold = visible().some(function (d) { return !folded[d.dong]; });
@@ -312,4 +361,4 @@ if (typeof document !== 'undefined') (function () {
   document.head.appendChild(script);
 })();
 
-if (typeof module !== 'undefined') module.exports = { levels: levels, evalStep: evalStep, cycleDays: cycleDays, avgCycle: avgCycle, forecast: forecast, fakeData: fakeData };
+if (typeof module !== 'undefined') module.exports = { levels: levels, evalStep: evalStep, cycleDays: cycleDays, avgCycle: avgCycle, forecast: forecast, dateWarnings: dateWarnings, fakeData: fakeData };
